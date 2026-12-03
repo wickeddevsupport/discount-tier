@@ -333,7 +333,8 @@ app.get("/api/debug/discounts", async (req, res) => {
   const promoInShopify = [];
   for (const c of codes) {
     const node = await findCodeDiscount(shop, token, String(c.code).toUpperCase().trim());
-    promoInShopify.push({ code: c.code, existsInShopify: !!node, createdByThisApp: isOurPromoDiscount(node) });
+    promoInShopify.push({ code: c.code, existsInShopify: !!node, createdByThisApp: isOurPromoDiscount(node),
+      oncePerCustomerInShopify: node?.codeDiscount?.appliesOncePerCustomer ?? null });
   }
   res.json({ appClientIdUsed: CLIENT_ID, tierAutomaticDiscounts: auto.found, allDiscountsSeen: auto.seen, errors: auto.errors, promoCodes: promoInShopify });
 });
@@ -411,8 +412,8 @@ async function findCodeDiscount(shop, token, code) {
         id
         codeDiscount {
           __typename
-          ... on DiscountCodeApp { title discountClasses }
-          ... on DiscountCodeBasic { title }
+          ... on DiscountCodeApp { title discountClasses appliesOncePerCustomer }
+          ... on DiscountCodeBasic { title appliesOncePerCustomer }
           ... on DiscountCodeBxgy { title }
         }
       }
