@@ -241,6 +241,17 @@
             <div class="selected-chips" id="minQtyProductChips"></div>
           </div>
         </div>
+
+        <!-- Usage limit -->
+        <div class="form-row" id="oncePerCustomerRow">
+          <div class="form-group">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+              <input type="checkbox" id="promoOncePerCustomer" style="width:16px;height:16px;min-width:0;padding:0;margin:0;border:0;box-shadow:none;flex:none" />
+              Limit to one use per customer
+            </label>
+            <span class="hint">Shopify checks this at checkout by the customer's email or account.</span>
+          </div>
+        </div>
       </div>
 
       <div style="margin-top:20px;display:flex;gap:10px">
@@ -488,7 +499,7 @@ function renderPromoCodes() {
       ? (isExpired ? '<span class="expired-pill">Expired ' + c.expires + '</span>' : c.expires)
       : '—';
     return `<tr>
-      <td><span class="code-badge">${c.code}</span></td>
+      <td><span class="code-badge">${c.code}</span>${c.oncePerCustomer ? '<div style="font-size:11px;color:#6d7175;margin-top:4px">1 use per customer</div>' : ''}</td>
       <td>${levelPill}</td><td>${typePill}</td><td>${val}</td>
       <td style="color:#6d7175;font-size:12px">${appliesTo}</td>
       <td style="color:#6d7175;font-size:12px">${minQtyStr}</td>
@@ -520,6 +531,7 @@ function editPromoCode(index) {
   document.getElementById('promoMessage').value = c.message || '';
   document.getElementById('promoGiftQty').value = c.giftQty || '';
   document.getElementById('promoAppliesTo').value = c.appliesTo || 'all';
+  document.getElementById('promoOncePerCustomer').checked = c.oncePerCustomer === true;
 
   clearAllPickers();
 
@@ -565,6 +577,7 @@ function resetForm() {
   document.getElementById('promoMessage').value = '';
   document.getElementById('promoGiftQty').value = '';
   document.getElementById('promoAppliesTo').value = 'all';
+  document.getElementById('promoOncePerCustomer').checked = false;
   clearAllPickers();
   onFormChange();
   onAppliesToChange();
@@ -582,6 +595,7 @@ async function savePromoCode() {
   const message = document.getElementById('promoMessage').value.trim();
   const giftQty = parseInt(document.getElementById('promoGiftQty').value, 10) || 0;
   const appliesTo = discountLevel === 'order' ? 'all' : document.getElementById('promoAppliesTo').value;
+  const oncePerCustomer = document.getElementById('promoOncePerCustomer').checked;
 
   if (!code) { showToast('Enter a promo code', 'error'); return; }
   if (!isNone && !isGift && (isNaN(value) || value <= 0)) { showToast('Enter a valid discount value', 'error'); return; }
@@ -598,7 +612,7 @@ async function savePromoCode() {
   if (appliesTo === 'collections' && !collectionIds.length) { showToast('Select at least one collection', 'error'); return; }
 
   const entry = {
-    code, discountLevel, type, value, appliesTo,
+    code, discountLevel, type, value, appliesTo, oncePerCustomer,
     ...(productIds.length ? { productIds } : {}),
     ...(collectionIds.length ? { collectionIds } : {}),
     ...(expires ? { expires } : {}),

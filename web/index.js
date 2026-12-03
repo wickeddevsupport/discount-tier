@@ -443,34 +443,46 @@ function isOurPromoDiscount(node) {
 
 const PLUS_ONLY_ERROR = /shopify plus/i;
 
-async function createNativePromo(shop, token, config, base) {
+// existingId: update that normal Shopify discount in place instead of creating
+// one. Updating keeps Shopify's usage history, so "one use per customer" still
+// remembers who already used the code.
+async function createNativePromo(shop, token, config, base, existingId = null) {
   const { code } = config;
   const minimum = config.minQty > 0 ? { quantity: { greaterThanOrEqualToQuantity: String(config.minQty) } } : null;
   const common = {
     title: base.title,
     code,
-    startsAt: new Date().toISOString(),
     endsAt: base.endsAt,
     context: { all: "ALL" },
     combinesWith: { productDiscounts: true, orderDiscounts: false, shippingDiscounts: true },
+    ...("appliesOncePerCustomer" in base ? { appliesOncePerCustomer: base.appliesOncePerCustomer } : {}),
+    ...(existingId ? {} : { startsAt: new Date().toISOString() }),
   };
 
-  if (config.type === "trackonly" || (config.type === "fixed" && config.discountLevel === "order")) {
+  if (nativeSupported(config)) {
     // Order discount (items: all) so it stacks with the Tier Pricing product discount.
     const amount = config.type === "trackonly" ? "0.01" : String(config.value);
-    const data = await gql(shop, token, `
-      mutation($d: DiscountCodeBasicInput!) {
-        discountCodeBasicCreate(basicCodeDiscount: $d) { userErrors { field message } }
-      }
-    `, { d: {
+    const d = {
       ...common,
       minimumRequirement: minimum,
       customerGets: {
         value: { discountAmount: { amount, appliesOnEachItem: false } },
         items: { all: true },
       },
-    } });
-    const errs = data?.data?.discountCodeBasicCreate?.userErrors ?? data?.errors ?? [];
+    };
+    const data = existingId
+      ? await gql(shop, token, `
+          mutation($id: ID!, $d: DiscountCodeBasicInput!) {
+            discountCodeBasicUpdate(id: $id, basicCodeDiscount: $d) { userErrors { field message } }
+          }
+        `, { id: existingId, d })
+      : await gql(shop, token, `
+          mutation($d: DiscountCodeBasicInput!) {
+            discountCodeBasicCreate(basicCodeDiscount: $d) { userErrors { field message } }
+          }
+        `, { d });
+    const result = existingId ? data?.data?.discountCodeBasicUpdate : data?.data?.discountCodeBasicCreate;
+    const errs = result?.userErrors ?? data?.errors ?? [];
     return errs.length ? `${code}: ${errs[0].message}` : null;
   }
 
@@ -533,6 +545,9 @@ async function syncOnePromo(shop, token, promo, ctx = { freeSlots: [] }) {
     discountClasses: ["ORDER"],
     combinesWith: { productDiscounts: true, orderDiscounts: false, shippingDiscounts: true },
     endsAt: promo.expires ? `${promo.expires}T23:59:59Z` : null,
+    // One use per customer: Shopify enforces it at checkout. Only sent when the
+    // code has the setting saved, so codes saved before this keep what Shopify has.
+    ...(typeof promo.oncePerCustomer === "boolean" ? { appliesOncePerCustomer: promo.oncePerCustomer } : {}),
   };
   const configMetafield = { namespace: "tier_pricing", key: "promo", type: "json", value: JSON.stringify(config) };
 
@@ -549,6 +564,9 @@ async function syncOnePromo(shop, token, promo, ctx = { freeSlots: [] }) {
   // normal codes (they work fine and don't use a slot). Ones with a minimum move
   // into a free app slot, so only hats count; with no slot they are left as they are.
   if (existing && existing.codeDiscount.__typename !== "DiscountCodeApp") {
+    if (nativeSupported(config) && config.minQty === 0 && existing.codeDiscount.__typename === "DiscountCodeBasic") {
+      return createNativePromo(shop, token, config, discountInput, existing.id);
+    }
     if (nativeSupported(config) && config.minQty === 0) {
       const del = await deleteNativeDiscount(shop, token, existing.id, code);
       if (del) return del;
@@ -677,6 +695,7 @@ async function parkAppDiscount(shop, token, id, code) {
     code: slotCode,
     startsAt: "2020-01-01T00:00:00Z",
     endsAt: "2020-01-02T00:00:00Z",
+    appliesOncePerCustomer: false,
   }, null, code);
 }
 
